@@ -1,0 +1,178 @@
+erDiagram
+    %% IDENTIDADE E ACESSO
+    usuario ||--o| empreendedor : "autentica (1:1)"
+    usuario ||--o| avaliador : "autentica (1:1)"
+    usuario ||--o{ mentoria : "registra_orientacao"
+    usuario ||--o{ triagem : "realiza (gestor)"
+    usuario ||--o{ designacao_avaliador : "designa (gestor)"
+    usuario |o--o{ historico_status : "movimenta"
+    usuario ||--o{ documento : "envia"
+
+    %% REGRAS DE EDITAL E SUBMISSAO
+    edital ||--o{ plano_de_negocio : "regulamenta (1:N)"
+    empreendedor ||--|{ plano_de_negocio : "submete (1:N)"
+    plano_de_negocio ||--o{ documento : "possui_versoes (RF02)"
+
+    %% TRIAGEM, ETAPAS E HISTORICO
+    plano_de_negocio ||--|{ historico_status : "registra_transicao (RF07)"
+    plano_de_negocio ||--o{ triagem : "passa_por (RF06)"
+    triagem ||--o{ pendencia : "aponta (RF04)"
+    plano_de_negocio ||--o{ mentoria : "orientado_por (0..N)"
+
+    %% CICLO DE AVALIACAO E BANCA
+    plano_de_negocio ||--o{ designacao_avaliador : "recebe (RF08)"
+    avaliador ||--o{ designacao_avaliador : "e_designado"
+    designacao_avaliador ||--o| avaliacao : "habilita (RF09)"
+    plano_de_negocio ||--o{ avaliacao : "obtem (1..7)"
+    avaliador ||--o{ avaliacao : "elabora (1:N)"
+    plano_de_negocio ||--o| banca : "aciona_pitch (0..1)"
+    plano_de_negocio ||--o| projeto_ped : "integra_laboratorio (0..1)"
+
+    usuario {
+        uuid id PK
+        varchar nome "obrigatório"
+        varchar email UK "obrigatório"
+        varchar senha_hash "nulo se OAuth puro"
+        varchar google_sub UK "nulo se login interno"
+        varchar tipo_usuario "GESTOR | AVALIADOR | EMPREENDEDOR"
+        boolean ativo "padrão true"
+        timestamptz criado_em
+        timestamptz atualizado_em
+    }
+
+    empreendedor {
+        uuid id PK
+        uuid usuario_id UK, FK
+        varchar cpf_cnpj UK "obrigatório (RN03)"
+        varchar razao_social
+        varchar telefone
+        timestamptz data_limite_cnpj "prazo de 60 dias pós-aprovação"
+        timestamptz criado_em
+    }
+
+    avaliador {
+        uuid id PK
+        uuid usuario_id UK, FK
+        varchar instituicao
+        varchar area_expertise
+        text biografia
+        timestamptz criado_em
+    }
+
+    edital {
+        uuid id PK
+        varchar numero_edital "obrigatório"
+        integer ano "obrigatório"
+        varchar titulo "obrigatório"
+        varchar tipo_edital "INCUBACAO | ASSOCIADA"
+        text descricao
+        timestamptz data_abertura
+        timestamptz data_encerramento
+        boolean ativo "padrão true"
+        timestamptz criado_em
+    }
+
+    plano_de_negocio {
+        uuid id PK
+        uuid edital_id FK
+        uuid empreendedor_id FK
+        varchar titulo "obrigatório"
+        text resumo_executivo "obrigatório"
+        varchar potencial_poluidor "BAIXO | MEDIO | ALTO (CONSEMA)"
+        varchar status "SUBMETIDA | EM_MENTORIA | EM_AVALIACAO | AGENDADA_BANCA | APROVADA | REPROVADA"
+        timestamptz submetido_em
+        timestamptz atualizado_em
+    }
+
+    documento {
+        uuid id PK
+        uuid plano_de_negocio_id FK
+        varchar tipo_documento "PLANO_DE_NEGOCIO | DOCUMENTO_PESSOAL | COMPROVANTE | OUTRO"
+        integer versao "UK com plano + tipo"
+        varchar nome_arquivo "obrigatório"
+        varchar caminho_armazenamento "obrigatório"
+        varchar mime_type "obrigatório"
+        bigint tamanho_bytes "obrigatório"
+        char hash_sha256 "integridade (imutável)"
+        uuid enviado_por FK
+        timestamptz enviado_em
+    }
+
+    historico_status {
+        uuid id PK
+        uuid plano_de_negocio_id FK
+        varchar status_anterior "nulo na criação"
+        varchar status_novo "obrigatório"
+        uuid alterado_por FK "nulo se automático"
+        text justificativa
+        timestamptz alterado_em "append-only"
+    }
+
+    triagem {
+        uuid id PK
+        uuid plano_de_negocio_id FK
+        uuid gestor_id FK
+        varchar decisao "APROVADA | AJUSTE_SOLICITADO | REPROVADA"
+        text justificativa "obrigatória se não aprovada"
+        timestamptz realizada_em
+    }
+
+    pendencia {
+        uuid id PK
+        uuid triagem_id FK
+        varchar campo "campo do formulário"
+        varchar tipo_documento "documento a corrigir"
+        text descricao "obrigatório"
+        timestamptz resolvida_em "nulo = em aberto"
+        timestamptz criada_em
+    }
+
+    mentoria {
+        uuid id PK
+        uuid plano_de_negocio_id FK
+        uuid autor_id FK
+        text comentario "obrigatório"
+        timestamptz data_hora_registro "imutável para auditoria"
+    }
+
+    designacao_avaliador {
+        uuid id PK
+        uuid plano_de_negocio_id FK "UK com avaliador"
+        uuid avaliador_id FK "UK com plano"
+        uuid designado_por FK
+        timestamptz designado_em
+        timestamptz revogado_em "nulo = ativa"
+    }
+
+    avaliacao {
+        uuid id PK
+        uuid plano_de_negocio_id FK "FK composta -> designacao"
+        uuid avaliador_id FK "FK composta -> designacao"
+        numeric nota_inovacao
+        numeric nota_mercado
+        numeric nota_equipe
+        numeric nota_total "somatório (RF11)"
+        text parecer_descritivo "obrigatório no envio (RF10)"
+        boolean status_rascunho "padrão true (RF25)"
+        timestamptz atualizado_em
+        timestamptz avaliado_em
+    }
+
+    banca {
+        uuid id PK
+        uuid plano_de_negocio_id UK, FK
+        timestamptz data_horario "obrigatório"
+        varchar link_reuniao "Google Meet (US24)"
+        text observacoes
+        timestamptz criado_em
+    }
+
+    projeto_ped {
+        uuid id PK
+        uuid plano_de_negocio_id UK, FK
+        varchar titulo_projeto "obrigatório"
+        varchar laboratorio_vinculado "obrigatório"
+        varchar coordenador_pesquisa "obrigatório"
+        varchar area_conhecimento
+        timestamptz criado_em
+    }

@@ -1,0 +1,111 @@
+name: pampatec-grupo3
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:3000}
+    environment:
+      # Publicado em HTTPS, o navegador passa a usar só HTTPS.
+      HSTS: ${COOKIE_SECURE:-false}
+    ports:
+      # Só na própria máquina por padrão. Para abrir à rede, defina
+      # FRONTEND_BIND=0.0.0.0 no .env.
+      - "${FRONTEND_BIND:-127.0.0.1}:4173:4173"
+    networks:
+      - public
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "node", "-e", "fetch('http://localhost:4173').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: ./backend
+    env_file: .env
+    environment:
+      PORT: 3000
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4173}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ${POSTGRES_DB}
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      # "true" quando o sistema estiver publicado em HTTPS.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Proxies entre o navegador e a API (0 = acesso direto).
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      LIMITE_REQUISICOES_POR_MINUTO: ${LIMITE_REQUISICOES_POR_MINUTO:-600}
+      LIMITE_MANIFESTACOES_POR_EDITAL: ${LIMITE_MANIFESTACOES_POR_EDITAL:-10}
+      DB_MIGRATIONS_RUN: "true"
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-http://localhost:3000/auth/google/callback}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4173}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
+    ports:
+      # Só na própria máquina por padrão: com servidor de borda (HTTPS), ele
+      # alcança a API por aqui e a porta HTTP não fica exposta à rede.
+      - "${API_BIND:-127.0.0.1}:3000:3000"
+    networks:
+      - public
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  postgres:
+    image: postgres:18.6-trixie
+    env_file: .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:8.10.2-alpine3.23
+    networks:
+      - data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  public:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  uploads_data:
